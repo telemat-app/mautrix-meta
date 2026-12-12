@@ -25,7 +25,9 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/matrix"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/simplevent"
@@ -255,6 +257,49 @@ func (ic *IGClient) ownReadReceipt(thread *slidetypes.ThreadInfo) *simplevent.Re
 	}
 	return nil
 }
+
+// markFullyReadLater marks every event of the chats Instagram says are read up to their last activity read in Matrix
+// too, once their sync is through. A read receipt only reaches the last message, so a reaction bridged after it
+// (e.g. to one's own message, which notifies) stayed unread.
+func (ic *IGClient) markFullyReadLater(ctx context.Context, threads []*slidetypes.ThreadInfo) {
+	var read []networkid.PortalKey
+	for _, thread := range threads {
+		receipt := ic.ownReadReceipt(thread)
+		if receipt != nil && !receipt.ReadUpTo.Before(thread.LastActivityTimestampMS.Time) {
+			read = append(read, receipt.PortalKey)
+		}
+	}
+	if len(read) == 0 {
+		return
+	}
+	go func() {
+		select {
+		case <-time.After(fullyReadDelay):
+		case <-ctx.Done():
+			return
+		}
+		dp, ok := ic.UserLogin.User.DoublePuppet(ctx).(*matrix.ASIntent)
+		if !ok {
+			return
+		}
+		for _, key := range read {
+			portal, err := ic.Main.Bridge.GetExistingPortalByKey(ctx, key)
+			if err != nil || portal == nil || portal.MXID == "" {
+				continue
+			}
+			resp, err := dp.Matrix().Messages(ctx, portal.MXID, "", "", mautrix.DirectionBackward, nil, 1)
+			if err != nil || len(resp.Chunk) == 0 {
+				continue
+			}
+			if err = dp.MarkRead(ctx, portal.MXID, resp.Chunk[0].ID, time.Time{}); err != nil {
+				zerolog.Ctx(ctx).Warn().Err(err).Stringer("room_id", portal.MXID).Msg("Failed to mark fully read chat as read")
+			}
+		}
+	}()
+}
+
+// Long enough for a chat's sync, and what it bridges, to be through before its last event is marked read.
+const fullyReadDelay = 30 * time.Second
 
 func (ic *IGClient) getAndResyncThread(ctx context.Context, threadIGID, source string) (networkid.PortalKey, error) {
 	zerolog.Ctx(ctx).Debug().Str("thread_igid", threadIGID).Msg("Fetching and resyncing thread")

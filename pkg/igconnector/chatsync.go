@@ -85,6 +85,11 @@ func (ic *IGClient) processMailbox(ctx, retryCtx context.Context, mailbox *slide
 		if ctx.Err() != nil {
 			return
 		}
+		threads := make([]*slidetypes.ThreadInfo, 0, len(mailbox.ThreadsByFolder.Edges))
+		for _, node := range mailbox.ThreadsByFolder.Edges {
+			threads = append(threads, node.Node.AsIGDirectThread)
+		}
+		ic.markFullyReadLater(ctx, threads)
 		edges := mailbox.ThreadsByFolder.Edges
 		if resyncSince != nil && !backfilling && !ic.Main.Bridge.Background &&
 			mailbox.ThreadsByFolder.PageInfo.HasNextPage && len(edges) > 0 &&
@@ -200,6 +205,7 @@ func (ic *IGClient) doChatBackfill(ctx context.Context, cursor string, since tim
 				return res.Error
 			}
 		}
+		ic.markFullyReadLater(ctx, []*slidetypes.ThreadInfo{thread})
 		return nil
 	}
 	hasMore := true
