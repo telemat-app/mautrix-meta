@@ -416,7 +416,38 @@ func (mc *MessageConverter) legacyAttachmentToMatrix(ctx context.Context, att *t
 		zerolog.Ctx(ctx).Err(err).Msg("Failed to transfer media")
 		return errorToNotice(err, "generic")
 	}
+	if att.PlayableUrl != "" && att.PreviewUrl != "" && converted.Content.MsgType == event.MsgVideo {
+		mc.addVideoThumbnail(ctx, converted, att.PreviewUrl, att.PreviewUrlMimeType, int(att.PreviewWidth), int(att.PreviewHeight))
+	}
 	return converted
+}
+
+// addVideoThumbnail gives a video the preview image Messenger has for it, and its size, so that clients show the
+// video's first frame rather than a blank box before it's played. Telemat.
+func (mc *MessageConverter) addVideoThumbnail(ctx context.Context, video *bridgev2.ConvertedMessagePart, url, mime string, width, height int) {
+	thumbnail, err := mc.reuploadAttachment(ctx, table.AttachmentTypeImage, url, "thumbnail.jpg", mime, 0, width, height, 0, nil)
+	if err != nil {
+		zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to transfer video thumbnail")
+		return
+	}
+	if video.Content.Info == nil {
+		video.Content.Info = &event.FileInfo{}
+	}
+	info := video.Content.Info
+	info.ThumbnailURL = thumbnail.Content.URL
+	info.ThumbnailFile = thumbnail.Content.File
+	if thumbnail.Content.Info != nil {
+		info.ThumbnailInfo = &event.FileInfo{
+			MimeType: thumbnail.Content.Info.MimeType,
+			Width:    thumbnail.Content.Info.Width,
+			Height:   thumbnail.Content.Info.Height,
+			Size:     thumbnail.Content.Info.Size,
+		}
+	}
+	// The preview has the video's proportions, so clients can size the video before loading it.
+	if info.Width == 0 && info.Height == 0 {
+		info.Width, info.Height = width, height
+	}
 }
 
 // All stickers are rendered in the Messenger web client as 96x96
