@@ -265,7 +265,7 @@ func (ic *IGClient) markFullyReadLater(ctx context.Context, threads []*slidetype
 	var read []networkid.PortalKey
 	for _, thread := range threads {
 		receipt := ic.ownReadReceipt(thread)
-		if receipt != nil && !receipt.ReadUpTo.Before(thread.LastActivityTimestampMS.Time) {
+		if receipt != nil && !receipt.ReadUpTo.Before(lastMessageTime(thread)) {
 			read = append(read, receipt.PortalKey)
 		}
 	}
@@ -296,6 +296,23 @@ func (ic *IGClient) markFullyReadLater(ctx context.Context, threads []*slidetype
 			}
 		}
 	}()
+}
+
+// lastMessageTime is when the newest message of the thread was sent, like Instagram counts unread chats: a reaction
+// moves the thread's last activity, but doesn't make it unread.
+func lastMessageTime(thread *slidetypes.ThreadInfo) time.Time {
+	var newest time.Time
+	if thread.SlideMessages != nil {
+		for _, edge := range thread.SlideMessages.Edges {
+			if edge.Node != nil && edge.Node.TimestampMS.Time.After(newest) {
+				newest = edge.Node.TimestampMS.Time
+			}
+		}
+	}
+	if newest.IsZero() {
+		return thread.LastActivityTimestampMS.Time
+	}
+	return newest
 }
 
 // Long enough for a chat's sync, and what it bridges, to be through before its last event is marked read.
