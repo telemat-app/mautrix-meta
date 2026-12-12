@@ -232,6 +232,30 @@ func (ic *IGClient) wrapChatResync(thread *slidetypes.ThreadInfo, useBundle bool
 	}
 }
 
+// ownReadReceipt is the user's read receipt up to where the thread is read on Instagram, or nil when that isn't known
+// or the thread is marked as unread. Telemat: chats bridged with their history came without read receipts, so they
+// stayed unread in Matrix although they were read on Instagram; each chat sync now brings the read state too.
+func (ic *IGClient) ownReadReceipt(thread *slidetypes.ThreadInfo) *simplevent.Receipt {
+	if thread.MarkedAsUnread {
+		return nil
+	}
+	for _, rr := range thread.SlideReadReceipts {
+		if metaid.MakeUserLoginID(rr.ParticipantFBID) == ic.UserLogin.ID && !rr.WatermarkTimestampMS.Time.IsZero() {
+			ts := rr.WatermarkTimestampMS.Time
+			return &simplevent.Receipt{
+				EventMeta: simplevent.EventMeta{
+					Type:      bridgev2.RemoteEventReadReceipt,
+					PortalKey: ic.makePortalKey(thread.ThreadKey, thread.IsGroup),
+					Sender:    ic.selfEventSender(),
+				},
+				ReadUpTo:            ts,
+				ReadUpToStreamOrder: ts.UnixMilli(),
+			}
+		}
+	}
+	return nil
+}
+
 func (ic *IGClient) getAndResyncThread(ctx context.Context, threadIGID, source string) (networkid.PortalKey, error) {
 	zerolog.Ctx(ctx).Debug().Str("thread_igid", threadIGID).Msg("Fetching and resyncing thread")
 	resp, err := ic.Client.GetThread(ctx, slidetypes.MakeGetThreadInfoRequest(threadIGID))

@@ -59,6 +59,9 @@ func (ic *IGClient) processMailbox(ctx, retryCtx context.Context, mailbox *slide
 			zerolog.Ctx(ctx).Err(err).Msg("Failed to save thread mappings")
 		}
 		events = append(events, ic.wrapChatResync(node.Node.AsIGDirectThread, false, "mailbox"))
+		if receipt := ic.ownReadReceipt(node.Node.AsIGDirectThread); receipt != nil {
+			events = append(events, receipt)
+		}
 	}
 	if retryCtx.Err() != nil {
 		done()
@@ -191,6 +194,11 @@ func (ic *IGClient) doChatBackfill(ctx context.Context, cursor string, since tim
 		res := ic.UserLogin.QueueRemoteEvent(ic.wrapChatResync(thread, false, source))
 		if !res.Success {
 			return res.Error
+		}
+		if receipt := ic.ownReadReceipt(thread); receipt != nil {
+			if res = ic.UserLogin.QueueRemoteEvent(receipt); !res.Success {
+				return res.Error
+			}
 		}
 		return nil
 	}
