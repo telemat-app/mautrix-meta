@@ -18,6 +18,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/bridgev2/simplevent"
 	"maunium.net/go/mautrix/event"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix"
@@ -821,6 +822,28 @@ func (r *FBChatResync) CheckNeedsBackfill(ctx context.Context, lastMessage *data
 
 func (r *FBChatResync) GetBundledBackfillData() any {
 	return r.Backfill
+}
+
+// readReceipt is the user's own read receipt up to where the thread is read, or nil when that isn't known.
+func (r *FBChatResync) readReceipt() *simplevent.Receipt {
+	var readUpTo int64
+	if r.Raw != nil {
+		readUpTo = r.Raw.LastReadWatermarkTimestampMs
+	} else if r.Update != nil {
+		readUpTo = r.Update.LastReadWatermarkTimestampMs
+	}
+	if readUpTo <= 0 {
+		return nil
+	}
+	return &simplevent.Receipt{
+		EventMeta: simplevent.EventMeta{
+			Type:              bridgev2.RemoteEventReadReceipt,
+			PortalKey:         r.PortalKey,
+			UncertainReceiver: r.UncertainReceiver,
+			Sender:            r.m.selfEventSender(),
+		},
+		ReadUpTo: time.UnixMilli(readUpTo),
+	}
 }
 
 func (r *FBChatResync) getLastActivityTimestampMs() int64 {

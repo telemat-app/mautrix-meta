@@ -491,6 +491,13 @@ func (m *MetaClient) parseTable(ctx context.Context, tbl *table.LSTable) (innerQ
 	for _, resync := range threadResyncs {
 		innerQueue = append(innerQueue, resync)
 	}
+	// Telemat: a chat read on Instagram or Messenger is read in Matrix too, also one bridged before the bridge knew
+	// (its history came without read receipts): the thread says up to when it's read.
+	for _, resync := range threadResyncs {
+		if receipt := resync.readReceipt(); receipt != nil {
+			innerQueue = append(innerQueue, receipt)
+		}
+	}
 
 	blockUpdates := make(map[int64]*simplevent.ChatInfoChange)
 	updateBlock := func(contactID int64, isBlocked bool, changeType string) {
